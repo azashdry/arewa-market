@@ -877,7 +877,7 @@ $("goBtn").addEventListener("click", async () => {
 
   try {
     const { uploadToCloudinary } = await import("./cloudinary-upload.js");
-    const res = await uploadToCloudinary(pickedFile);
+    const res = await uploadToCloudinary(pickedFile, { b2: true });
     if (!res || !isReelUrl(res.url)) {
       throw new Error("Upload failed. Try again.");
     }

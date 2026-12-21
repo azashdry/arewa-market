@@ -28,8 +28,20 @@
 
 import { auth } from "./firebase.js";
 
-// Adireshin Vercel ɗinka (a canza bayan an gama deploy)
+// Adireshin Vercel (don reels kadai)
 const API_BASE = "https://arewa-reels-api.vercel.app";
+
+const CLOUD_NAME = "pelamtvq";
+const UPLOAD_PRESET = "Arewa market";
+
+// "auto" yana gane da kansa ko hoto ne, audio, ko video
+const UPLOAD_ENDPOINT =
+  `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/auto/upload`;
+
+// Takardu (PDF, Word, Excel, ZIP...) ana tura su a "raw" - hakan
+// yana kauce wa takaitawar PDF ta Cloudinary a free plan.
+const RAW_ENDPOINT =
+  `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/raw/upload`;
 
 // ---------- IYAKOKI (LIMITS) - GYARA ANAN IDAN KANA SO ----------
 const LIMITS = {
@@ -121,7 +133,41 @@ function getMediaDuration(file, category) {
  * @param {Blob|File} file
  * @returns {Promise<{url:string, resourceType:string, duration:number|null}>}
  */
-export async function uploadToCloudinary(file) {
+async function uploadReelToB2(file, category) {
+  const user = auth.currentUser;
+  if (!user) throw new Error("Ka shiga asusunka tukuna kafin ka turo fayil.");
+  const idToken = await user.getIdToken();
+  const contentType = file.type || "application/octet-stream";
+  const nameExt = (file.name && file.name.includes(".")) ? file.name.split(".").pop() : "";
+  const ext = nameExt || (contentType.split("/")[1] || "bin").split(";")[0];
+
+  let signRes;
+  try {
+    signRes = await fetch(`${API_BASE}/api/upload-url`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
+      body: JSON.stringify({ contentType, size: file.size, category, ext })
+    });
+  } catch (e) {
+    throw new Error("Kuskure A: ba a iya tuntubar sabar Vercel ba. Duba network ka sake gwadawa.");
+  }
+  const signData = await signRes.json().catch(() => ({}));
+  if (!signRes.ok) throw new Error(signData.error || "Ba a iya shirya turo file din ba. Ka sake gwadawa.");
+
+  let putRes;
+  try {
+    putRes = await fetch(signData.uploadUrl, { method: "PUT", headers: { "Content-Type": contentType }, body: file });
+  } catch (e) {
+    throw new Error("Kuskure B: ba a iya ɗora fayil a Backblaze ba (CORS ko network).");
+  }
+  if (!putRes.ok) throw new Error("Kuskure C: Backblaze ya ƙi fayil ɗin (lamba " + putRes.status + ").");
+
+  const duration = await getMediaDuration(file, category);
+  return { url: signData.url, resourceType: "video", duration: duration, bytes: file.size || null, name: file.name || null };
+}
+
+// opts.b2 === true  ->  bidiyo (reels) ya tafi Backblaze; duk sauran suna zuwa Cloudinary
+export async function uploadToCloudinary(file, opts) {
 
   if (!file) {
     throw new Error("Babu file da aka zaba.");
@@ -162,61 +208,38 @@ export async function uploadToCloudinary(file) {
     }
   }
 
-  // ---------- 3) TURA ZUWA BACKBLAZE B2 ----------
-  const user = auth.currentUser;
-  if (!user) {
-    throw new Error("Ka shiga asusunka tukuna kafin ka turo fayil.");
-  }
-  const idToken = await user.getIdToken();
-
-  const contentType = file.type || "application/octet-stream";
-  const nameExt = (file.name && file.name.includes(".")) ? file.name.split(".").pop() : "";
-  const ext = nameExt || (contentType.split("/")[1] || "bin").split(";")[0];
-
-  // 3a) Nemi link na ɗan lokaci daga sabar
-  let signRes;
-  try {
-    signRes = await fetch(`${API_BASE}/api/upload-url`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${idToken}`
-      },
-      body: JSON.stringify({ contentType, size: file.size, category, ext })
-    });
-  } catch (e) {
-    throw new Error("Kuskure A: ba a iya tuntubar sabar Vercel ba. Duba network ka sake gwadawa.");
-  }
-  const signData = await signRes.json().catch(() => ({}));
-  if (!signRes.ok) {
-    throw new Error(signData.error || "Ba a iya shirya turo file din ba. Ka sake gwadawa.");
+  if (opts && opts.b2 === true && category === "video") {
+    return await uploadReelToB2(file, category);
   }
 
-  // 3b) Ɗora fayil kai tsaye a B2
-  let putRes;
-  try {
-    putRes = await fetch(signData.uploadUrl, {
-      method: "PUT",
-      headers: { "Content-Type": contentType },
-      body: file
-    });
-  } catch (e) {
-    throw new Error("Kuskure B: ba a iya ɗora fayil a Backblaze ba (CORS ko network).");
-  }
-  if (!putRes.ok) {
-    throw new Error("Kuskure C: Backblaze ya ƙi fayil ɗin (lamba " + putRes.status + ").");
-  }
+  // ---------- 3) TURA ZUWA CLOUDINARY ----------
+  const formData = new FormData();
 
-  let duration = null;
-  if (category === "video" || category === "audio") {
-    duration = await getMediaDuration(file, category);
+  formData.append("file", file);
+  formData.append("upload_preset", UPLOAD_PRESET);
+
+  const endpoint = category === "document" ? RAW_ENDPOINT : UPLOAD_ENDPOINT;
+
+  const response = await fetch(endpoint, {
+    method: "POST",
+    body: formData
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    const msg =
+      (data && data.error && data.error.message) ||
+      "Ba a iya turo file din ba. Ka sake gwadawa.";
+
+    throw new Error(msg);
   }
 
   return {
-    url: signData.url,
-    resourceType: category === "document" ? "raw" : category,
-    duration: duration,
-    bytes: file.size || null,
+    url: data.secure_url,
+    resourceType: data.resource_type,
+    duration: data.duration || null,
+    bytes: data.bytes || file.size || null,
     name: file.name || null
   };
 
