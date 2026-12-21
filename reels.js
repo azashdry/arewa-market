@@ -14,7 +14,12 @@ import {
 
 const PAGE = 5;
 const FETCH = 20;
-const WINDOW_MS = 60 * 24 * 3600 * 1000;
+const WINDOW_MS = 30 * 24 * 3600 * 1000;
+const KEEP_MS = 31 * 24 * 3600 * 1000;
+// Reels na B2 ana goge su bayan kwana 30 (lifecycle), don haka ba a nuna su
+function expired(r) {
+  return !!(r && r.videoUrl && r.videoUrl.indexOf("arewa-reels-api.vercel.app/api/media") > 0 && r.createdAtMs > 0 && Date.now() - r.createdAtMs > KEEP_MS);
+}
 const MAX_SEC = 45;
 const MAX_MB = 50;
 const MAX_CAPTION = 200;
@@ -439,7 +444,7 @@ async function fetchPage(after) {
   if (after) parts.push(startAfter(after));
   parts.push(limit(FETCH));
   const snap = await getDocs(query(...parts));
-  return { list: snap.docs.map((d) => normalize(d.id, d.data())).filter((r) => r.videoUrl), last: snap.docs.length ? snap.docs[snap.docs.length - 1] : null, full: snap.docs.length === FETCH };
+  return { list: snap.docs.map((d) => normalize(d.id, d.data())).filter((r) => r.videoUrl && !expired(r)), last: snap.docs.length ? snap.docs[snap.docs.length - 1] : null, full: snap.docs.length === FETCH };
 }
 
 function addReels(list, atTop) {
@@ -526,7 +531,7 @@ async function loadFollowing() {
     const snaps = await Promise.all(chunks.map((c) => getDocs(query(collection(db, "reels"), where("authorId", "in", c), limit(20)))));
     const all = [];
     snaps.forEach((s) => s.docs.forEach((d) => all.push(normalize(d.id, d.data()))));
-    const list = all.filter((r) => r.videoUrl).sort((a, b) => b.createdAtMs - a.createdAtMs);
+    const list = all.filter((r) => r.videoUrl && !expired(r)).sort((a, b) => b.createdAtMs - a.createdAtMs);
     if (!list.length) showEmpty("No reels from people you follow yet.", false);
     else addReels(list, false);
   } catch (e) {
