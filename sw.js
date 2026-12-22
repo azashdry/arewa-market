@@ -7,7 +7,7 @@
 // - BA a taɓa bidiyo, Firestore, Auth ko wani API.
 // =====================================================
 
-const VERSION = "v5";
+const VERSION = "v6";
 const SHELL = "arewa-shell-" + VERSION;
 const MEDIA = "arewa-media-" + VERSION;
 const MEDIA_MAX = 120;
