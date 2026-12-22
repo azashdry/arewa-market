@@ -21,9 +21,7 @@ function expired(r) {
   return !!(r && r.videoUrl && r.videoUrl.indexOf("arewa-reels-api.vercel.app/api/media") > 0 && r.createdAtMs > 0 && Date.now() - r.createdAtMs > KEEP_MS);
 }
 const MAX_SEC = 45;
-const MAX_MB = 20;          // girman ƙarshe da ake ɗorawa
-const RAW_MAX_MB = 300;     // iyakar bidiyon da mutum zai zaɓa (za a rage shi)
-const COMPRESS_OVER_MB = 8; // idan ya fi haka, ana ƙoƙarin rage shi
+const MAX_MB = 50;
 const MAX_CAPTION = 200;
 const COOLDOWN_MS = 30000;
 const CLOUD = "https://res.cloudinary.com/";
@@ -821,56 +819,6 @@ function resetUpload() {
 function openUpload() { $("upSheet").classList.add("on"); }
 function closeUpload() { if (busy) return; $("upSheet").classList.remove("on"); resetUpload(); }
 
-// Rage girman bidiyo a cikin browser (MediaRecorder). Yana ɗaukar kusan tsawon bidiyon.
-// Idan browser bai goyi baya ba ko wani abu ya faru, yana mayar da null (sai a yi amfani da na asali).
-function compressVideo(p, onTick) {
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (r) => { if (!done) { done = true; resolve(r); } };
-    try {
-      if (typeof MediaRecorder === "undefined") return finish(null);
-      const types = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
-      const mime = types.find((t) => MediaRecorder.isTypeSupported(t));
-      if (!mime) return finish(null);
-      const v = document.createElement("video");
-      v.playsInline = true; v.preload = "auto"; v.volume = 0.05;
-      v.src = p.url;
-      v.onerror = () => finish(null);
-      v.onloadedmetadata = () => {
-        try {
-          const W0 = v.videoWidth, H0 = v.videoHeight;
-          if (!W0 || !H0 || typeof v.captureStream !== "function") return finish(null);
-          const sc = Math.min(1, 1280 / Math.max(W0, H0));
-          const w = Math.max(2, Math.round(W0 * sc / 2) * 2), h = Math.max(2, Math.round(H0 * sc / 2) * 2);
-          const cv = document.createElement("canvas");
-          cv.width = w; cv.height = h;
-          const ctx = cv.getContext("2d");
-          const vs = cv.captureStream(30);
-          const as = v.captureStream().getAudioTracks();
-          const stream = new MediaStream(vs.getVideoTracks().concat(as));
-          const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 1200000, audioBitsPerSecond: 96000 });
-          const chunks = [];
-          let raf = 0;
-          rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-          rec.onstop = () => {
-            cancelAnimationFrame(raf);
-            const type = mime.split(";")[0];
-            const ext = type.indexOf("mp4") >= 0 ? "mp4" : "webm";
-            finish(chunks.length ? new File([new Blob(chunks, { type })], "reel." + ext, { type }) : null);
-          };
-          rec.onerror = () => finish(null);
-          const stop = () => { try { if (rec.state !== "inactive") rec.stop(); else finish(null); } catch (e) { finish(null); } };
-          v.onended = stop;
-          setTimeout(stop, (p.dur > 0 && isFinite(p.dur) ? p.dur : 60) * 1000 + 15000);
-          const draw = () => { ctx.drawImage(v, 0, 0, w, h); onTick(v.currentTime); raf = requestAnimationFrame(draw); };
-          rec.start(1000);
-          v.play().then(draw).catch(() => { try { rec.stop(); } catch (e) { /* ba komai */ } finish(null); });
-        } catch (e) { finish(null); }
-      };
-    } catch (e) { finish(null); }
-  });
-}
-
 function probe(file) {
   return new Promise((res, rej) => {
     const url = URL.createObjectURL(file);
@@ -899,8 +847,7 @@ $("vidFile").addEventListener("change", async () => {
   umsg("");
   if (!/^video\//.test(f.type)) { umsg("Please choose a video file."); return; }
   const mb = f.size / (1024 * 1024);
-  if (mb > RAW_MAX_MB) { umsg("This video is too big (" + mb.toFixed(0) + " MB). Choose a shorter video."); return; }
-  pickedFile = null; refreshGo();
+  if (mb > MAX_MB) { umsg("This video is too big (" + mb.toFixed(1) + " MB). The limit is " + MAX_MB + " MB. Choose a shorter video."); return; }
   try {
     const p = await probe(f);
     if (isFinite(p.dur) && p.dur > MAX_SEC + 0.5) {
@@ -908,24 +855,11 @@ $("vidFile").addEventListener("change", async () => {
       umsg("This video is too long (" + Math.round(p.dur) + " seconds). The limit is " + MAX_SEC + " seconds.");
       return;
     }
-    let use = f, url = p.url;
-    if (mb > COMPRESS_OVER_MB) {
-      umsg("Reducing video size... keep this page open");
-      const c = await compressVideo(p, (t) => umsg("Reducing video size... " + Math.round(t) + "/" + Math.round(p.dur || 0) + " s"));
-      if (c && c.size < f.size) { use = c; url = URL.createObjectURL(c); URL.revokeObjectURL(p.url); }
-      umsg("");
-    }
-    const ub = use.size / (1024 * 1024);
-    if (ub > MAX_MB) {
-      URL.revokeObjectURL(url);
-      umsg("This video is still too big (" + ub.toFixed(1) + " MB). The limit is " + MAX_MB + " MB. Choose a shorter video.");
-      return;
-    }
     if (pickedUrl) URL.revokeObjectURL(pickedUrl);
-    pickedFile = use; pickedUrl = url; pickedDur = isFinite(p.dur) ? p.dur : 0;
+    pickedFile = f; pickedUrl = p.url; pickedDur = isFinite(p.dur) ? p.dur : 0;
     $("prevVid").src = pickedUrl;
     $("prev").style.display = "block";
-    $("prevMeta").textContent = Math.round(pickedDur) + " seconds \u00B7 " + ub.toFixed(1) + " MB" + (use !== f ? " (reduced from " + mb.toFixed(1) + " MB)" : "");
+    $("prevMeta").textContent = Math.round(pickedDur) + " seconds \u00B7 " + mb.toFixed(1) + " MB";
     $("pickBtn").style.display = "none";
     refreshGo();
   } catch (e) { umsg(e.message); }
