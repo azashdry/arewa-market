@@ -160,6 +160,17 @@ button{
   placeholder="Phone number (optional - helps friends find you)"
 >
 
+<input
+  type="text"
+  id="refCode"
+  placeholder="Referral code (optional)"
+  autocapitalize="characters"
+  autocomplete="off"
+  autocorrect="off"
+  spellcheck="false"
+  maxlength="24"
+>
+
 <div class="password-box">
 
   <input
@@ -358,6 +369,13 @@ if(referralCode){
     .trim()
     .toUpperCase();
 
+}
+
+
+/* Cika akwatin referral code idan code ya zo daga link ko an ajiye shi */
+const refInput = document.getElementById("refCode");
+if(refInput && referralCode){
+  refInput.value = referralCode;
 }
 
 
@@ -567,6 +585,19 @@ form.addEventListener(
 
 
       /* =================================
+         REFERRAL CODE DA AKA RUBUTA A AKWATI
+      ================================= */
+
+      referralCode =
+      String(
+        document.getElementById("refCode").value || ""
+      )
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, "");
+
+
+      /* =================================
          CREATE OWN REFERRAL CODE
       ================================= */
 
@@ -606,6 +637,14 @@ form.addEventListener(
 
           referredByUserId =
             referrer.uid;
+
+        }else{
+
+          showMessage(
+            "Referral code not found. Please check it or clear the box."
+          );
+
+          return;
 
         }
 

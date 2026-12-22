@@ -6,7 +6,7 @@
    - Karatu kaɗan: counts ta getCountFromServer; posts <=30 sau ɗaya
 ========================================================= */
 import { auth, db } from "./firebase.js";
-import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.1.0/firebase-auth.js";
+import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/12.1.0/firebase-auth.js";
 import {
   collection, doc, getDoc, getDocs, setDoc, deleteDoc, updateDoc, query, where, limit,
   getCountFromServer, serverTimestamp
@@ -126,8 +126,19 @@ function renderActions() {
   if (isOwn) {
     box.innerHTML =
       '<a class="btn btn-p" href="feed.html"><i class="ti ti-plus"></i> Create post</a>' +
-      '<button type="button" class="btn btn-g" id="btnCover"><i class="ti ti-photo-edit"></i> Edit cover</button>';
+      '<button type="button" class="btn btn-g" id="btnCover"><i class="ti ti-photo-edit"></i> Edit cover</button>' +
+      '<button type="button" class="btn btn-g" id="btnLogout" style="color:#b3261e"><i class="ti ti-logout"></i> Logout</button>';
     $("btnCover").addEventListener("click", () => $("coverFile").click());
+    $("btnLogout").addEventListener("click", async () => {
+      if (!confirm("Are you sure you want to logout?")) return;
+      try {
+        await signOut(auth);
+        location.href = "login.html";
+      } catch (e) {
+        console.error("logout", e);
+        alert("Unable to logout. Try again.");
+      }
+    });
   } else {
     box.innerHTML =
       '<button type="button" class="btn btn-p btn-f" id="btnFollow"><i class="ti ti-user-plus"></i> <span>Follow</span></button>' +
