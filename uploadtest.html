@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload test</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#fff;color:#111;font-size:15px;line-height:1.5}
+h1{font-size:18px;margin:0 0 12px}
+.row{padding:8px 10px;border-radius:8px;margin:6px 0;background:#f2f2f2;word-break:break-word}
+.ok{background:#e3f6e8}.bad{background:#fde4e2}
+button{padding:12px 18px;font-size:16px;border:0;border-radius:10px;background:#0d3b2c;color:#fff;margin-top:10px}
+small{color:#555}
+</style>
+</head>
+<body>
+<h1>Upload test (Vercel + Backblaze)</h1>
+<small>Ka shiga manhajar tukuna a wannan browser, sannan ka danna maɓallin.</small><br>
+<button id="go">Fara gwaji</button>
+<div id="out"></div>
+<script type="module">
+import { auth } from "./firebase.js";
+const API = "https://arewa-reels-api.vercel.app";
+const out = document.getElementById("out");
+function line(text, cls){ const d=document.createElement("div"); d.className="row "+(cls||""); d.textContent=text; out.appendChild(d); }
+function err(e){ return (e && e.name ? e.name + ": " : "") + (e && e.message ? e.message : String(e)); }
+
+document.getElementById("go").addEventListener("click", async () => {
+  out.innerHTML = "";
+  line("Browser: " + navigator.userAgent.slice(0, 110));
+  line("Online: " + navigator.onLine);
+
+  // 1) Shiga
+  let user = auth.currentUser;
+  if (!user) {
+    await new Promise((r) => setTimeout(r, 1500));
+    user = auth.currentUser;
+  }
+  if (!user) { line("1) Ba a shiga ba. Ka shiga manhajar tukuna.", "bad"); return; }
+  line("1) An shiga: " + (user.email || user.uid), "ok");
+
+  // 2) GET (sauki)
+  try {
+    const r = await fetch(API + "/api/upload-url");
+    line("2) GET zuwa Vercel: lamba " + r.status, "ok");
+  } catch (e) { line("2) GET zuwa Vercel ya kasa: " + err(e), "bad"); return; }
+
+  // 3) POST tare da Authorization (preflight CORS)
+  let sign = null;
+  try {
+    const token = await user.getIdToken();
+    const r = await fetch(API + "/api/upload-url", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+      body: JSON.stringify({ contentType: "video/mp4", size: 1000, category: "video", ext: "mp4" })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { line("3) POST ya kai Vercel amma ya ƙi: lamba " + r.status + " " + (j.error || ""), "bad"); return; }
+    sign = j;
+    line("3) POST ya yi nasara (CORS na Vercel lafiya).", "ok");
+  } catch (e) { line("3) POST zuwa Vercel ya kasa: " + err(e), "bad"); return; }
+
+  // 4) PUT zuwa Backblaze
+  try {
+    const blob = new Blob([new Uint8Array(1000)], { type: "video/mp4" });
+    const r = await fetch(sign.uploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4" }, body: blob });
+    line("4) PUT zuwa Backblaze: lamba " + r.status, r.ok ? "ok" : "bad");
+  } catch (e) { line("4) PUT zuwa Backblaze ya kasa: " + err(e), "bad"); return; }
+
+  line("An gama. Ka turo hoton wannan allon.", "ok");
+});
+</script>
+</body>
+</html>
