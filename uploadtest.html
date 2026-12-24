@@ -23,6 +23,13 @@ import { auth } from "./firebase.js";
 const API = "https://arewa-reels-api.vercel.app";
 const out = document.getElementById("out");
 function line(text, cls){ const d=document.createElement("div"); d.className="row "+(cls||""); d.textContent=text; out.appendChild(d); }
+function tfetch(url, opts, ms){
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms || 20000);
+  const o = Object.assign({}, opts || {}, { signal: c.signal });
+  return fetch(url, o).finally(() => clearTimeout(t));
+}
+function secs(t0){ return ((Date.now() - t0) / 1000).toFixed(1) + "s"; }
 function err(e){ return (e && e.name ? e.name + ": " : "") + (e && e.message ? e.message : String(e)); }
 
 document.getElementById("go").addEventListener("click", async () => {
@@ -39,33 +46,43 @@ document.getElementById("go").addEventListener("click", async () => {
   if (!user) { line("1) Ba a shiga ba. Ka shiga manhajar tukuna.", "bad"); return; }
   line("1) An shiga: " + (user.email || user.uid), "ok");
 
-  // 2) GET (sauki)
+  // 2a) no-cors (kawai ko hanya ta buɗe)
+  let t0 = Date.now();
   try {
-    const r = await fetch(API + "/api/upload-url");
-    line("2) GET zuwa Vercel: lamba " + r.status, "ok");
-  } catch (e) { line("2) GET zuwa Vercel ya kasa: " + err(e), "bad"); return; }
+    await tfetch(API + "/api/upload-url", { mode: "no-cors" }, 20000);
+    line("2a) Hanya zuwa Vercel a buɗe take (" + secs(t0) + ")", "ok");
+  } catch (e) { line("2a) Hanya zuwa Vercel ta kasa bayan " + secs(t0) + ": " + err(e), "bad"); return; }
+
+  // 2b) GET na CORS
+  t0 = Date.now();
+  try {
+    const r = await tfetch(API + "/api/upload-url", {}, 20000);
+    line("2b) GET (CORS) zuwa Vercel: lamba " + r.status + " (" + secs(t0) + ")", "ok");
+  } catch (e) { line("2b) GET (CORS) ya kasa bayan " + secs(t0) + ": " + err(e), "bad"); return; }
 
   // 3) POST tare da Authorization (preflight CORS)
   let sign = null;
   try {
     const token = await user.getIdToken();
-    const r = await fetch(API + "/api/upload-url", {
+    t0 = Date.now();
+    const r = await tfetch(API + "/api/upload-url", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
       body: JSON.stringify({ contentType: "video/mp4", size: 1000, category: "video", ext: "mp4" })
-    });
+    }, 25000);
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { line("3) POST ya kai Vercel amma ya ƙi: lamba " + r.status + " " + (j.error || ""), "bad"); return; }
     sign = j;
-    line("3) POST ya yi nasara (CORS na Vercel lafiya).", "ok");
-  } catch (e) { line("3) POST zuwa Vercel ya kasa: " + err(e), "bad"); return; }
+    line("3) POST ya yi nasara (" + secs(t0) + ")", "ok");
+  } catch (e) { line("3) POST zuwa Vercel ya kasa bayan " + secs(t0) + ": " + err(e), "bad"); return; }
 
   // 4) PUT zuwa Backblaze
   try {
     const blob = new Blob([new Uint8Array(1000)], { type: "video/mp4" });
-    const r = await fetch(sign.uploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4" }, body: blob });
-    line("4) PUT zuwa Backblaze: lamba " + r.status, r.ok ? "ok" : "bad");
-  } catch (e) { line("4) PUT zuwa Backblaze ya kasa: " + err(e), "bad"); return; }
+    t0 = Date.now();
+    const r = await tfetch(sign.uploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4" }, body: blob }, 25000);
+    line("4) PUT zuwa Backblaze: lamba " + r.status + " (" + secs(t0) + ")", r.ok ? "ok" : "bad");
+  } catch (e) { line("4) PUT zuwa Backblaze ya kasa bayan " + secs(t0) + ": " + err(e), "bad"); return; }
 
   line("An gama. Ka turo hoton wannan allon.", "ok");
 });
